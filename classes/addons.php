@@ -202,21 +202,26 @@ ORDER BY main DESC,sub DESC, bug DESC");
             $lang = "en";
         }
         if(isset($_POST['description'])) {
-            $GLOBALS['db']->query("UPDATE description SET active=0 WHERE lang='" . $lang . "' AND addon=" . $this->id);
-            $GLOBALS['db']->query("INSERT INTO description (lang,addon,author,date,ip,description) VALUES "
-                    . "('" . $lang . "','" . $this->id . "','" . $this->user->id . "','" . time() . "','" . $this->db->real_escape_string($_SERVER['REMOTE_ADDR']) . "','" . $this->db->real_escape_string($_POST['description']) . "')");
-            if($_POST['tags']) {
+            $this->db->query("INSERT INTO description (lang,addon,author,date,ip,description,active) VALUES "
+                    . "('" . $lang . "','" . $this->id . "','" . $this->user->id . "','" . time() . "','" . $this->db->real_escape_string($_SERVER['REMOTE_ADDR']) . "','" . $this->db->real_escape_string($_POST['description']) . "',1)");
+            $this->db->query("UPDATE description SET active=0 WHERE lang='" . $lang . "' AND addon=" . $this->id . " AND id < " . $this->db->insert_id);
+            if(!empty($_POST['tags'])) {
                 $_POST['tags'] = trim(preg_replace('/\s*,\s*/',',',preg_replace('/,{2,}/',',',preg_replace('/[^a-zA-Z0-9\'\\- ,]/','',$_POST['tags']))),',');
-                $GLOBALS['db']->query("INSERT INTO tag_log (addon,user,ip,tags) VALUES "
+                $this->db->query("INSERT INTO tag_log (addon,user,ip,tags) VALUES "
                         . "('" . $this->id . "','" . $this->user->id . "','" . $this->db->real_escape_string($_SERVER['REMOTE_ADDR']) . "','" . $this->db->real_escape_string($_POST['tags']) . "')");
                 $tags = explode(',',$_POST['tags']);
-                $this->db->query("DELETE FROM addon_tag WHERE addon=" . $this->id);
+                $tagIds = array();
                 foreach($tags As $tag) {
                     $tag = trim($tag);
                     if(strlen($tag) > 2) {
-                        $this->db->query("INSERT INTO tag (name) VALUES ('" . $this->db->real_escape_string($tag) . "')");
-                        $this->db->query("INSERT INTO addon_tag (addon,tag) (SELECT " . $this->id . ",aid FROM tag WHERE name='" . $this->db->real_escape_string($tag) . "')");
+                        $this->db->query("INSERT INTO tag (name) VALUES ('" . $this->db->real_escape_string($tag) . "') "
+                                . "ON DUPLICATE KEY UPDATE aid=LAST_INSERT_ID(aid)");
+                        $tagIds[] = $this->db->insert_id;
                     }
+                }
+                $this->db->query("DELETE FROM addon_tag WHERE addon=" . $this->id);
+                foreach(array_unique($tagIds) as $tagId) {
+                    $this->db->query("INSERT INTO addon_tag (addon,tag) VALUES (" . $this->id . "," . $tagId . ")");
                 }
             }
             header('Location: /addons/' . $addon['slug'] . '/',302);
